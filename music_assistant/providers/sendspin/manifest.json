@@ -8,7 +8,7 @@
   "codeowners": ["@music-assistant"],
   "credits": ["[Sendspin](https://sendspin-audio.com)"],
   "provides": ["audio_source"],
-  "requirements": ["aiosendspin[server]==14.0.0", "av==19.0.2", "soxr==1.1.0"],
+  "requirements": ["aiosendspin[server] @ git+https://github.com/meiser79/aiosendspin@b5e99b5ada5feefedd76a3378ad3c66e11223371", "av==19.0.2", "soxr==1.1.0"],
   "builtin": true,
   "allow_disable": false
 }
