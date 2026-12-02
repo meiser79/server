@@ -72,6 +72,7 @@ class _StubBridge:
     """Bridge stand-in returning marker bytes and recording feeds."""
 
     occupancy_us = 0
+    playout_timestamp_us: int | None = None
 
     def __init__(self) -> None:
         self.fed: list[tuple[bytes, int]] = []
@@ -1286,6 +1287,76 @@ async def test_reported_metadata_reaches_the_playing_session(fake_client: _FakeC
         "queue-1",
         sources._source_name("client-1"),
     )
+
+
+async def test_position_follows_the_audio_playing_out_of_the_bridge(
+    fake_client: _FakeClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The position moves on to the capture time the bridge plays, not to now."""
+    sources = await make_sources([fake_client])
+    players = get_players(sources)
+    bridge = await _start_streaming(sources, fake_client, monkeypatch)
+    # now is 10 s; the bridge plays audio captured at 9 s
+    bridge.playout_timestamp_us = 9_000_000
+    assert fake_client.source_role is not None
+    fake_client.source_role.metadata = _SO_WHAT
+    fake_client.emit(SourceMetadataChangedEvent(metadata=_SO_WHAT))
+
+    # reported at 8 s capture time with 5 s in, playing 9 s: 6 s in
+    assert [m.elapsed_time for _, m in players.source_metadata] == [6]
+
+
+async def test_metadata_waits_for_the_audio_it_describes(
+    fake_client: _FakeClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A report for audio still in the bridge shows once that audio plays."""
+    sources = await make_sources([fake_client])
+    players = get_players(sources)
+    bridge = await _start_streaming(sources, fake_client, monkeypatch)
+    bridge.playout_timestamp_us = 7_950_000
+    assert fake_client.source_role is not None
+    fake_client.source_role.metadata = _SO_WHAT
+    fake_client.emit(SourceMetadataChangedEvent(metadata=_SO_WHAT))
+    assert players.source_metadata == []
+
+    bridge.playout_timestamp_us = 8_000_000
+    await asyncio.sleep(0.1)
+    assert [(m.title, m.elapsed_time) for _, m in players.source_metadata] == [("So What", 5)]
+
+
+async def test_a_later_report_replaces_a_waiting_one(
+    fake_client: _FakeClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A withdrawal while a report waits shows the input's name, and the report never shows."""
+    sources = await make_sources([fake_client])
+    players = get_players(sources)
+    bridge = await _start_streaming(sources, fake_client, monkeypatch)
+    bridge.playout_timestamp_us = 7_950_000
+    assert fake_client.source_role is not None
+    fake_client.source_role.metadata = _SO_WHAT
+    fake_client.emit(SourceMetadataChangedEvent(metadata=_SO_WHAT))
+
+    fake_client.source_role.metadata = None
+    fake_client.emit(SourceMetadataChangedEvent(metadata=None))
+    await asyncio.sleep(0.1)
+    assert [m.title for _, m in players.source_metadata] == [sources._source_name("client-1")]
+
+
+async def test_a_waiting_report_ends_with_the_session(
+    fake_client: _FakeClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A report still waiting when the input stops is not shown on the player."""
+    sources = await make_sources([fake_client])
+    players = get_players(sources)
+    bridge = await _start_streaming(sources, fake_client, monkeypatch)
+    bridge.playout_timestamp_us = 7_950_000
+    assert fake_client.source_role is not None
+    fake_client.source_role.metadata = _SO_WHAT
+    fake_client.emit(SourceMetadataChangedEvent(metadata=_SO_WHAT))
+
+    await sources.on_source_unselected("client-1", "queue-1", "session-1")
+    await asyncio.sleep(0.1)
+    assert players.source_metadata == []
 
 
 async def test_a_line_in_can_be_paused(fake_client: _FakeClient) -> None:

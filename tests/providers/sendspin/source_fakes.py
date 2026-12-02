@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
@@ -351,6 +352,11 @@ class _FakeMass:
 
         def run() -> None:
             self._timers.pop(timer_id, None)
+            # like MusicAssistant.call_later: a coroutine function runs as a task, a plain
+            # callable is called
+            if not inspect.iscoroutinefunction(target):
+                target(*args, **kwargs)
+                return
             self.create_task(target(*args, **kwargs), task_id=timer_id, abort_existing=True)
 
         handle = self.loop.call_later(delay, run)

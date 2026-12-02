@@ -90,6 +90,10 @@ TARGET_LATENCY_MS = 500
 
 CHUNK_DURATION_MS = 25
 
+# Hold source metadata at most this long for the audio it describes to play. The bridge
+# buffers far less, so a later timestamp is a source clock error, shown at once.
+MAX_METADATA_HOLD_S = 5.0
+
 # Give up and end the stream after this long without source audio (client
 # disconnected or reports unavailable). Outlasts the time the server needs to notice
 # a dropped connection, so a client that reconnects resumes the stream.
@@ -481,7 +485,9 @@ class SendspinSources:
         # the session publishes the source it was selected with, so hand it the new one
         self.mass.players.refresh_source(session.owner_player_id, self._audio_source(client))
 
-    def _stream_metadata(self, client: SendspinClient) -> StreamMetadata | None:
+    def _stream_metadata(
+        self, client: SendspinClient, session: _SourceSession | None = None
+    ) -> StreamMetadata | None:
         """
         Return what the input plays, as its source reported it, for Music Assistant to show.
 
@@ -498,8 +504,9 @@ class SendspinSources:
         duration_s: int | None = None
         if (progress := metadata.progress) is not None:
             duration_s = progress.track_duration // 1000 or None
-            # progress is stamped in server time; move it on to now at the reported speed
-            age_s = max(0, self.provider.server_api.clock.now_us() - metadata.timestamp) / 1e6
+            # progress is measured at the capture time in timestamp; move it on to the capture
+            # time of the audio playing out of the bridge, or to now before audio plays
+            age_s = max(0, self._playout_us(session) - metadata.timestamp) / 1e6
             position_ms = progress.track_progress + age_s * progress.playback_speed
             if progress.track_duration:
                 position_ms = min(position_ms, progress.track_duration)
@@ -515,13 +522,50 @@ class SendspinSources:
             elapsed_time_last_updated=elapsed_updated,
         )
 
+    def _playout_us(self, session: _SourceSession | None) -> int:
+        """Return the capture time of the audio the session's bridge plays out next, else now."""
+        bridge = session.bridge if session is not None else None
+        playout_us = bridge.playout_timestamp_us if bridge is not None else None
+        return playout_us if playout_us is not None else self.provider.server_api.clock.now_us()
+
     def _publish_stream_metadata(self, session: _SourceSession, client: SendspinClient) -> None:
         """
-        Hand the session's player what the source now reports.
+        Hand the session's player what the source reports, once the audio it describes plays.
+
+        The metadata takes effect at its timestamp, a capture time, while the bridge plays
+        audio captured earlier: a report for audio still buffered waits for it, so a new
+        title shows with its first note. A later report replaces a waiting one.
+        """
+        timer_id = self._metadata_timer_id(client.client_id)
+        self.mass.cancel_timer(timer_id)
+        role = self._get_source_role(client)
+        metadata = role.metadata if role is not None else None
+        if metadata is not None and session.bridge is not None:
+            playout_us = session.bridge.playout_timestamp_us
+            if playout_us is not None and metadata.timestamp > playout_us:
+                hold_s = min((metadata.timestamp - playout_us) / 1e6, MAX_METADATA_HOLD_S)
+                self.mass.call_later(
+                    hold_s,
+                    self._publish_held_metadata,
+                    session,
+                    client,
+                    task_id=timer_id,
+                )
+                return
+        self._update_source_metadata(session, client)
+
+    def _publish_held_metadata(self, session: _SourceSession, client: SendspinClient) -> None:
+        """Publish a held report once its audio plays, unless the session has ended."""
+        if self._get_session(client.client_id) is session:
+            self._update_source_metadata(session, client)
+
+    def _update_source_metadata(self, session: _SourceSession, client: SendspinClient) -> None:
+        """
+        Hand the session's player what the source reports now.
 
         A report once made cannot be taken back, so a withdrawn one shows the input's name.
         """
-        stream_metadata = self._stream_metadata(client) or StreamMetadata(
+        stream_metadata = self._stream_metadata(client, session) or StreamMetadata(
             title=self._source_name(client.client_id)
         )
         self.mass.players.update_source_metadata(
@@ -907,6 +951,7 @@ class SendspinSources:
         if state is None or state.session is None:
             return
         session, state.session = state.session, None
+        self.mass.cancel_timer(self._metadata_timer_id(source_id))
         if session.ingest_task is not None:
             session.ingest_task.cancel()
         # Stop even when superseding: the replacement session only gets a bridge from a
@@ -986,6 +1031,9 @@ class SendspinSources:
 
     def _autostop_timer_id(self, client_id: str) -> str:
         return f"{self.provider.instance_id}_autostop_{client_id}"
+
+    def _metadata_timer_id(self, client_id: str) -> str:
+        return f"{self.provider.instance_id}_metadata_{client_id}"
 
 
 def _http_url(metadata: SourceMetadata) -> str | None:
