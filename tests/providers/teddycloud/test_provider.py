@@ -1,4 +1,4 @@
-"""Tests for the TeddyCloud music provider."""
+"""Tests for the teddyCloud music provider."""
 
 from __future__ import annotations
 
@@ -104,7 +104,7 @@ def manifest_mock() -> Mock:
 def config_mock() -> Mock:
     """Return a mock provider config."""
     config = Mock()
-    config.name = "TeddyCloud Test"
+    config.name = "teddyCloud Test"
     config.instance_id = "teddycloud_test"
     config.enabled = True
     # empty values dict so get_setup_value falls through to config.get_value below
@@ -132,7 +132,7 @@ def provider(mass_mock: Mock, manifest_mock: Mock, config_mock: Mock) -> TeddyCl
 
 
 def _tag(**overrides: Any) -> dict[str, Any]:
-    """Return a representative TeddyCloud tag dict, with optional overrides."""
+    """Return a representative teddyCloud tag dict, with optional overrides."""
     tag: dict[str, Any] = {
         "uid": "0011223344556677",
         "tonieInfo": {
@@ -250,7 +250,7 @@ def test_parse_audiobook_custom_tonie_has_no_publisher(provider: TeddyCloudProvi
     tag = _tag(tonieInfo={"tracks": ["Story One"]}, trackSeconds=[0])
     book = provider._parse_audiobook(tag, total_seconds=60)
     assert book.publisher is None
-    assert list(book.authors) == ["TeddyCloud"]
+    assert list(book.authors) == ["teddyCloud"]
 
 
 # --- duration derivation ------------------------------------------------------------ #
@@ -374,7 +374,7 @@ async def test_handle_async_init_prepends_scheme(
     assert prov.base_url == "http://192.168.3.225"
 
 
-# --- TeddyCloud web login ---------------------------------------------------------- #
+# --- teddyCloud web login ---------------------------------------------------------- #
 
 
 def _bearer(call: Any) -> str | None:
@@ -427,7 +427,7 @@ async def test_request_signs_in_after_401_and_retries(
 async def test_request_gives_up_when_new_token_is_refused(
     provider: TeddyCloudProvider, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The request signs in only once, even when TeddyCloud keeps answering 401."""
+    """The request signs in only once, even when teddyCloud keeps answering 401."""
     provider._username = "admin"
     get = Mock(side_effect=lambda *_a, **_kw: _FakeResponse(status=401))
     post = Mock(return_value=_FakeResponse(json_payload={"token": "abc123"}))
@@ -515,7 +515,7 @@ async def test_stream_details_without_login_have_no_headers(
 async def test_stream_details_sign_in_again_when_session_expired(
     provider: TeddyCloudProvider, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A token TeddyCloud forgot (e.g. after a restart) is replaced before playback."""
+    """A token teddyCloud forgot (e.g. after a restart) is replaced before playback."""
     provider._username = "admin"
     provider._token = "old"
     provider._get_tag = AsyncMock(return_value=_tag())  # type: ignore[method-assign]
@@ -538,7 +538,7 @@ async def test_stream_details_sign_in_again_when_session_expired(
 async def test_resolve_image_fetches_bytes_behind_login(
     provider: TeddyCloudProvider, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A TeddyCloud-hosted image is fetched with the token when the login is on."""
+    """A teddyCloud-hosted image is fetched with the token when the login is on."""
     provider._token = "abc123"
     get = Mock(return_value=_FakeResponse(data=b"PNG"))
     monkeypatch.setattr(provider.mass.http_session, "get", get)
@@ -560,7 +560,7 @@ async def test_resolve_image_returns_url_without_login(provider: TeddyCloudProvi
 async def test_handle_async_init_reports_missing_login(
     mass_mock: Mock, manifest_mock: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Setup against a TeddyCloud with login on, but without credentials, says so."""
+    """Setup against a teddyCloud with login on, but without credentials, says so."""
     config = Mock()
     config.instance_id = "teddycloud_test"
     config.values = {}

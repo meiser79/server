@@ -1,4 +1,4 @@
-"""TeddyCloud (Toniebox) music provider for Music Assistant."""
+"""teddyCloud (Toniebox) music provider for Music Assistant."""
 
 from __future__ import annotations
 

@@ -1,1 +1,1 @@
-"""Tests for the TeddyCloud music provider."""
+"""Tests for the teddyCloud music provider."""

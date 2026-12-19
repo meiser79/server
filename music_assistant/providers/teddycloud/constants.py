@@ -1,27 +1,27 @@
-"""Constants for the TeddyCloud music provider."""
+"""Constants for the teddyCloud music provider."""
 
 from __future__ import annotations
 
 from typing import Final
 
-# Provider-specific config entry key (the TeddyCloud server base URL).
+# Provider-specific config entry key (the teddyCloud server base URL).
 CONF_URL: Final[str] = "url"
 
-# TeddyCloud HTTP API.
+# teddyCloud HTTP API.
 TAG_INDEX_PATH: Final[str] = "/api/getTagIndex"
 AUTH_LOGIN_PATH: Final[str] = "/api/auth/login"
 AUTH_STATUS_PATH: Final[str] = "/api/auth/status"
 CONTENT_DOWNLOAD_PATH: Final[str] = "/content/download"
 
 # A TAF (Tonie Audio Format) file is an OGG/Opus stream with a fixed 4096-byte protobuf
-# header prepended. TeddyCloud serves it header-stripped with ?skip_header=true; the raw
+# header prepended. teddyCloud serves it header-stripped with ?skip_header=true; the raw
 # header is read (once, cached) to derive the total duration.
 TAF_HEADER_SIZE: Final[int] = 4096
 
 # Fallback author/publisher for tags without a recognised series (e.g. custom tonies).
-DEFAULT_ARTIST: Final[str] = "TeddyCloud"
+DEFAULT_ARTIST: Final[str] = "teddyCloud"
 
-# After a failed sign-in, wait this long (seconds) before trying again. TeddyCloud locks
+# After a failed sign-in, wait this long (seconds) before trying again. teddyCloud locks
 # an address out for 10 minutes after 5 failed sign-ins, so never retry faster than that.
 LOGIN_RETRY_DELAY: Final[int] = 600
 

@@ -1,4 +1,4 @@
-"""Setup flow for the TeddyCloud provider."""
+"""Setup flow for the teddyCloud provider."""
 
 from __future__ import annotations
 

@@ -1,26 +1,26 @@
 """
-TeddyCloud MusicProvider implementation.
+teddyCloud MusicProvider implementation.
 
-Enumerates TeddyCloud content via the HTTP API (``/api/getTagIndex``) and exposes each
+Enumerates teddyCloud content via the HTTP API (``/api/getTagIndex``) and exposes each
 Tonie as an **Audiobook** with chapters. Chapter marks come from the tag's
 ``trackSeconds`` (real Ogg-page boundaries in the TAF); names from ``tonieInfo.tracks``
 where available.
 
-Total duration: TeddyCloud's API doesn't report it, so we derive it accurately from the
+Total duration: teddyCloud's API doesn't report it, so we derive it accurately from the
 TAF header. The header (first 4096 bytes of the raw TAF) carries ``num_bytes`` (total
 Opus byte length) and ``track_page_nums`` (each chapter's 4096-byte page offset). The
 last chapter's page offset ÷ its start time gives the file's own byte-rate, so
 ``total ≈ num_bytes * last_chapter_time / (last_page * 4096)`` — accurate to well under a
 second, using only a 4 KB read per tonie (cached).
 
-Audio streams straight from TeddyCloud as clean OGG/Opus (``skip_header=true`` makes the
+Audio streams straight from teddyCloud as clean OGG/Opus (``skip_header=true`` makes the
 server strip the 4096-byte TAF header), so Music Assistant/ffmpeg can seek.
 
-Login: when the login for the TeddyCloud web interface is turned on, every API and content
+Login: when the login for the teddyCloud web interface is turned on, every API and content
 request needs a session token. The provider signs in with the configured username and
-password only after TeddyCloud answers 401, sends the token as a bearer header (also to
+password only after teddyCloud answers 401, sends the token as a bearer header (also to
 ffmpeg for playback) and signs in again once when the token is no longer accepted, e.g.
-after TeddyCloud restarted.
+after teddyCloud restarted.
 """
 
 from __future__ import annotations
@@ -128,7 +128,7 @@ def _parse_taf_header(header: bytes) -> tuple[int | None, int | None]:
 
 
 class TeddyCloudProvider(MusicProvider):
-    """Music provider that exposes TeddyCloud (Toniebox) content as audiobooks."""
+    """Music provider that exposes teddyCloud (Toniebox) content as audiobooks."""
 
     async def get_config_entries(self) -> tuple[ConfigEntry, ...]:
         """Return Config entries to setup this provider."""
@@ -137,7 +137,7 @@ class TeddyCloudProvider(MusicProvider):
     async def handle_async_init(self) -> None:
         """Read config, prepare the HTTP client and verify connectivity."""
         base_url = str(self.get_setup_value(CONF_URL)).rstrip("/")
-        # accept a bare host/IP and default to http:// (TeddyCloud is usually plain HTTP on
+        # accept a bare host/IP and default to http:// (teddyCloud is usually plain HTTP on
         # the local network); an explicit http(s):// scheme is always respected.
         if not base_url.startswith(("http://", "https://")):
             base_url = f"http://{base_url}"
@@ -156,7 +156,7 @@ class TeddyCloudProvider(MusicProvider):
             await self._fetch_tags(force=True)
         except (MediaNotFoundError, aiohttp.ClientError) as err:
             raise LoginFailed(
-                f"Cannot reach TeddyCloud at {self.base_url}: {err}",
+                f"Cannot reach teddyCloud at {self.base_url}: {err}",
                 translation_key="login_failed",
                 translation_owner=self.translation_owner,
                 translation_args=[self.base_url],
@@ -164,7 +164,7 @@ class TeddyCloudProvider(MusicProvider):
 
     @property
     def is_streaming_provider(self) -> bool:
-        """Return False: TeddyCloud is a self-hosted library, catalog equals contents."""
+        """Return False: teddyCloud is a self-hosted library, catalog equals contents."""
         return False
 
     async def get_library_audiobooks(self) -> AsyncGenerator[Audiobook]:
@@ -204,7 +204,7 @@ class TeddyCloudProvider(MusicProvider):
         url = self._abs_url(path)
         if not self._token or not url.startswith(f"{self.base_url}/"):
             return url
-        # behind the TeddyCloud login the image can only be fetched with the session token
+        # behind the teddyCloud login the image can only be fetched with the session token
         async with self._request(url) as resp:
             return await resp.read()
 
@@ -218,7 +218,7 @@ class TeddyCloudProvider(MusicProvider):
         return self.mass.http_session
 
     def _abs_url(self, path_or_url: str) -> str:
-        """Turn a possibly-relative TeddyCloud path into an absolute URL."""
+        """Turn a possibly-relative teddyCloud path into an absolute URL."""
         if path_or_url.startswith(("http://", "https://")):
             return path_or_url
         if not path_or_url.startswith("/"):
@@ -257,7 +257,7 @@ class TeddyCloudProvider(MusicProvider):
         # getTagIndex always returns an object with a "tags" array.
         raw_tags = payload.get("tags") if isinstance(payload, dict) else None
         if not isinstance(raw_tags, list):
-            raise MediaNotFoundError("Unexpected response from TeddyCloud getTagIndex")
+            raise MediaNotFoundError("Unexpected response from teddyCloud getTagIndex")
 
         tags: dict[str, dict[str, Any]] = {}
         for tag in raw_tags:
@@ -274,7 +274,7 @@ class TeddyCloudProvider(MusicProvider):
 
         self._tags = tags
         self._tags_fetched_at = now
-        self.logger.debug("Fetched %s playable tag(s) from TeddyCloud", len(tags))
+        self.logger.debug("Fetched %s playable tag(s) from teddyCloud", len(tags))
         return tags
 
     @staticmethod
@@ -292,7 +292,7 @@ class TeddyCloudProvider(MusicProvider):
         if uid not in tags:
             tags = await self._fetch_tags(force=True)
         if uid not in tags:
-            raise MediaNotFoundError(f"Tonie {uid} not found in TeddyCloud")
+            raise MediaNotFoundError(f"Tonie {uid} not found in teddyCloud")
         return tags[uid]
 
     async def _total_seconds(self, tag: dict[str, Any]) -> int | None:
@@ -342,7 +342,7 @@ class TeddyCloudProvider(MusicProvider):
     @asynccontextmanager
     async def _request(self, url: str, **kwargs: Any) -> AsyncIterator[aiohttp.ClientResponse]:
         """
-        GET a TeddyCloud URL, signing in first when TeddyCloud asks for a login.
+        GET a teddyCloud URL, signing in first when teddyCloud asks for a login.
 
         :param url: The absolute URL to fetch.
         :param kwargs: Extra arguments for the aiohttp request, such as a timeout.
@@ -358,10 +358,10 @@ class TeddyCloudProvider(MusicProvider):
             if attempt or not self._username:
                 break
             await self._login(stale_token=token)
-        raise self._login_error("auth_required", "TeddyCloud requires a login")
+        raise self._login_error("auth_required", "teddyCloud requires a login")
 
     async def _ensure_session(self) -> None:
-        """Sign in again when TeddyCloud no longer accepts the session token."""
+        """Sign in again when teddyCloud no longer accepts the session token."""
         if not self._token:
             return
         url = f"{self.base_url}{AUTH_STATUS_PATH}"
@@ -372,7 +372,7 @@ class TeddyCloudProvider(MusicProvider):
                 resp.raise_for_status()
                 status = await resp.json(content_type=None)
         except (aiohttp.ClientError, ValueError) as err:
-            self.logger.debug("Could not check the TeddyCloud login: %s", err)
+            self.logger.debug("Could not check the teddyCloud login: %s", err)
             return
         if not isinstance(status, dict) or not status.get("enabled"):
             return
@@ -381,9 +381,9 @@ class TeddyCloudProvider(MusicProvider):
 
     async def _login(self, stale_token: str | None) -> None:
         """
-        Sign in to TeddyCloud with the configured username and password.
+        Sign in to teddyCloud with the configured username and password.
 
-        :param stale_token: The token TeddyCloud just refused; a newer one is kept.
+        :param stale_token: The token teddyCloud just refused; a newer one is kept.
         """
         async with self._login_lock:
             if self._token and self._token != stale_token:
@@ -393,32 +393,32 @@ class TeddyCloudProvider(MusicProvider):
                 self._login_failed_at is not None
                 and time.monotonic() - self._login_failed_at < LOGIN_RETRY_DELAY
             ):
-                raise self._login_error("invalid_credentials", "TeddyCloud login failed recently")
+                raise self._login_error("invalid_credentials", "teddyCloud login failed recently")
             url = f"{self.base_url}{AUTH_LOGIN_PATH}"
             credentials = {"username": self._username, "password": self._password}
             async with self._session.post(url, json=credentials) as resp:
                 if resp.status == HTTPStatus.TOO_MANY_REQUESTS:
                     self._login_failed_at = time.monotonic()
                     raise self._login_error(
-                        "login_rate_limited", "TeddyCloud blocks logins after failed attempts"
+                        "login_rate_limited", "teddyCloud blocks logins after failed attempts"
                     )
                 if resp.status == HTTPStatus.UNAUTHORIZED:
                     self._login_failed_at = time.monotonic()
                     raise self._login_error(
-                        "invalid_credentials", "TeddyCloud rejected the username or password"
+                        "invalid_credentials", "teddyCloud rejected the username or password"
                     )
                 resp.raise_for_status()
                 payload = await resp.json(content_type=None)
             token = payload.get("token") if isinstance(payload, dict) else None
             if not token:
                 self._login_failed_at = time.monotonic()
-                raise self._login_error("invalid_credentials", "TeddyCloud returned no token")
+                raise self._login_error("invalid_credentials", "teddyCloud returned no token")
             self._token = str(token)
             self._login_failed_at = None
-            self.logger.debug("Signed in to TeddyCloud as %s", self._username)
+            self.logger.debug("Signed in to teddyCloud as %s", self._username)
 
     def _login_error(self, translation_key: str, message: str) -> LoginFailed:
-        """Return a translatable LoginFailed for this TeddyCloud server."""
+        """Return a translatable LoginFailed for this teddyCloud server."""
         return LoginFailed(
             f"{message} ({self.base_url})",
             translation_key=translation_key,
