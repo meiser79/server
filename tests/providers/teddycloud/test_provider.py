@@ -17,6 +17,8 @@ from music_assistant.providers.teddycloud.provider import (
     TeddyCloudProvider,
     _parse_taf_header,
     _read_varint,
+    ruid_to_uid,
+    uid_to_ruid,
 )
 
 
@@ -70,6 +72,9 @@ class _FakeResponse:
 
     async def read(self) -> bytes:
         return self._data
+
+    async def text(self) -> str:
+        return self._data.decode()
 
     @property
     def content(self) -> Mock:
@@ -418,7 +423,11 @@ async def test_request_signs_in_after_401_and_retries(
 
     await provider._fetch_tags(force=True)
 
-    assert post.call_args.kwargs["json"] == {"username": "admin", "password": "secret"}
+    assert post.call_args.kwargs["json"] == {
+        "username": "admin",
+        "password": "secret",
+        "wantToken": True,
+    }
     assert _bearer(get.call_args_list[0]) is None
     assert _bearer(get.call_args_list[1]) == "Bearer abc123"
     assert provider._token == "abc123"
@@ -573,3 +582,61 @@ async def test_handle_async_init_reports_missing_login(
         await prov.handle_async_init()
 
     assert exc_info.value.translation_key == "auth_required"
+
+
+# --- API for the Tonieboxes player provider ----------------------------------------- #
+
+
+def test_uid_and_ruid_convert_into_each_other() -> None:
+    """The RUID is the UID's bytes in reverse order, in lower-case hex."""
+    assert uid_to_ruid("E0:04:03:50:1E:2D:3C:4B") == "4b3c2d1e500304e0"
+    assert ruid_to_uid("4B3C2D1E500304E0") == "E0:04:03:50:1E:2D:3C:4B"
+
+
+async def test_api_request_posts_with_the_login_and_hands_back_errors(
+    provider: TeddyCloudProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An API request carries the token and returns an error status instead of raising."""
+    provider._token = "abc123"
+    post = Mock(return_value=_FakeResponse(b"the box is not online", status=409))
+    monkeypatch.setattr(provider.mass.http_session, "post", post)
+
+    status, text = await provider.api_request(
+        "POST", "/api/cfw/remote", params={"overlay": "box1"}, json={"command": "stop"}
+    )
+
+    assert (status, text) == (409, "the box is not online")
+    assert post.call_args.args[0] == "http://teddycloud.local/api/cfw/remote"
+    assert post.call_args.kwargs["json"] == {"command": "stop"}
+    assert post.call_args.kwargs["params"] == {"overlay": "box1"}
+    assert _bearer(post.call_args) == "Bearer abc123"
+
+
+async def test_get_tonie_ruid_prefers_the_listed_ruid(provider: TeddyCloudProvider) -> None:
+    """The RUID comes from the tag index, else from the UID."""
+    provider._tags = {
+        "E0:04:03:50:1E:2D:3C:4B": _tag(uid="E0:04:03:50:1E:2D:3C:4B", ruid="4B3C2D1E500304E0"),
+        "E0:04:03:50:00:00:00:01": _tag(uid="E0:04:03:50:00:00:00:01"),
+    }
+    provider._tags_fetched_at = float("inf")
+
+    assert await provider.get_tonie_ruid("E0:04:03:50:1E:2D:3C:4B") == "4b3c2d1e500304e0"
+    assert await provider.get_tonie_ruid("E0:04:03:50:00:00:00:01") == "01000000500304e0"
+
+
+async def test_seconds_per_block_from_the_header_and_cached(
+    provider: TeddyCloudProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The last chapter's start over its block gives the seconds per block, cached."""
+    provider._tags = {"0011223344556677": _tag(trackSeconds=[0, 540])}
+    provider._tags_fetched_at = float("inf")
+    header = _make_taf_header(num_bytes=8_192_000, page_nums=[0, 1000])
+    monkeypatch.setattr(provider.mass.http_session, "get", Mock(return_value=_FakeResponse(header)))
+
+    assert await provider.get_seconds_per_block("0011223344556677") == pytest.approx(0.54)
+
+    cache_set = cast("AsyncMock", provider.mass.cache.set)
+    await_args = cache_set.await_args
+    assert await_args is not None
+    assert await_args.kwargs["key"] == "1600000000"
+    assert await_args.kwargs["category"] == 3

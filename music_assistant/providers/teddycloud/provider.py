@@ -56,11 +56,13 @@ from music_assistant.models.music_provider import MusicProvider
 from .constants import (
     AUTH_LOGIN_PATH,
     AUTH_STATUS_PATH,
+    CACHE_CATEGORY_BLOCK_SECONDS,
     CACHE_CATEGORY_DURATION,
     CONF_URL,
     CONTENT_DOWNLOAD_PATH,
     DEFAULT_ARTIST,
     DURATION_CACHE_TTL,
+    EVENT_STREAM_READ_TIMEOUT,
     LOGIN_RETRY_DELAY,
     TAF_HEADER_SIZE,
     TAG_CACHE_TTL,
@@ -85,6 +87,25 @@ def _read_varint(buf: bytes, pos: int) -> tuple[int, int]:
             break
         shift += 7
     return result, pos
+
+
+def uid_to_ruid(uid: str) -> str:
+    """
+    Return the RUID of a tag from its UID as teddyCloud lists it (E0:04:03:50:...).
+
+    :param uid: The UID: 8 bytes in hex, separated by colons.
+    """
+    return "".join(reversed(uid.lower().split(":")))
+
+
+def ruid_to_uid(ruid: str) -> str:
+    """
+    Return the UID of a tag (E0:04:03:50:...) from its RUID.
+
+    :param ruid: The RUID: 16 hex digits.
+    """
+    ruid = ruid.upper()
+    return ":".join(ruid[pos : pos + 2] for pos in range(len(ruid) - 2, -1, -2))
 
 
 def _parse_taf_header(header: bytes) -> tuple[int | None, int | None]:
@@ -208,6 +229,89 @@ class TeddyCloudProvider(MusicProvider):
         async with self._request(url) as resp:
             return await resp.read()
 
+    async def api_event_lines(self, path: str) -> AsyncGenerator[str]:
+        """
+        Yield the lines of a teddyCloud event stream (server-sent events) as they arrive.
+
+        The stream ends with an error when teddyCloud closes it or stays silent too long.
+
+        :param path: The path of the event stream, such as /api/sse.
+        """
+        url = f"{self.base_url}{path}"
+        timeout = aiohttp.ClientTimeout(total=None, sock_read=EVENT_STREAM_READ_TIMEOUT)
+        async with self._request(url, timeout=timeout) as resp:
+            async for raw_line in resp.content:
+                yield raw_line.decode("utf-8", "replace").rstrip("\r\n")
+
+    async def api_request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, str] | None = None,
+        json: Any = None,
+        data: dict[str, str] | None = None,
+    ) -> tuple[int, str]:
+        """
+        Send a request to the teddyCloud API with the connection and login of this provider.
+
+        :param method: The HTTP method, GET or POST.
+        :param path: The path of the endpoint, such as /api/cfw/boxes.
+        :param params: The query parameters.
+        :param json: A body to send as JSON.
+        :param data: A body to send as a form.
+        :return: The HTTP status and the text of the answer.
+        """
+        kwargs: dict[str, Any] = {}
+        if params is not None:
+            kwargs["params"] = params
+        if json is not None:
+            kwargs["json"] = json
+        if data is not None:
+            kwargs["data"] = data
+        url = f"{self.base_url}{path}"
+        async with self._request(url, method=method, check_status=False, **kwargs) as resp:
+            return resp.status, await resp.text()
+
+    async def get_tonie_ruid(self, item_id: str) -> str:
+        """
+        Return the RUID (16 hex digits) of a tonie of this provider.
+
+        :param item_id: The item id of the tonie's audiobook.
+        """
+        tag = await self._get_tag(item_id)
+        ruid = str(tag.get("ruid") or "")
+        return (ruid or uid_to_ruid(item_id)).lower()
+
+    async def get_seconds_per_block(self, item_id: str) -> float | None:
+        """
+        Return how many seconds of the tonie's audio one 4096-byte block of its TAF holds.
+
+        :param item_id: The item id of the tonie's audiobook.
+        """
+        tag = await self._get_tag(item_id)
+        cache_key = self._audio_id(tag)
+        cached = await self.mass.cache.get(
+            key=cache_key, provider=self.instance_id, category=CACHE_CATEGORY_BLOCK_SECONDS
+        )
+        if cached is not None:
+            return float(cached)
+        seconds = tag.get("trackSeconds")
+        if not isinstance(seconds, list) or not seconds or not seconds[-1]:
+            return None
+        _num_bytes, last_page = await self._read_taf_header(tag)
+        if not last_page:
+            return None
+        block_seconds = float(seconds[-1]) / last_page
+        await self.mass.cache.set(
+            key=cache_key,
+            data=block_seconds,
+            provider=self.instance_id,
+            category=CACHE_CATEGORY_BLOCK_SECONDS,
+            expiration=DURATION_CACHE_TTL,
+        )
+        return block_seconds
+
     # ------------------------------------------------------------------ #
     # HTTP helpers
     # ------------------------------------------------------------------ #
@@ -316,14 +420,7 @@ class TeddyCloudProvider(MusicProvider):
         seconds = tag.get("trackSeconds")
         if not isinstance(seconds, list) or not seconds or not seconds[-1]:
             return None
-        try:
-            timeout = aiohttp.ClientTimeout(total=20)
-            async with self._request(self._content_url(tag), timeout=timeout) as resp:
-                header = await resp.content.readexactly(TAF_HEADER_SIZE)
-        except (aiohttp.ClientError, TimeoutError, EOFError) as err:
-            self.logger.debug("Duration probe failed for %s: %s", cache_key, err)
-            return None
-        num_bytes, last_page = _parse_taf_header(header)
+        num_bytes, last_page = await self._read_taf_header(tag)
         if not num_bytes or not last_page:
             return None
         last_time = float(seconds[-1])
@@ -339,20 +436,41 @@ class TeddyCloudProvider(MusicProvider):
         )
         return total
 
-    @asynccontextmanager
-    async def _request(self, url: str, **kwargs: Any) -> AsyncIterator[aiohttp.ClientResponse]:
+    async def _read_taf_header(self, tag: dict[str, Any]) -> tuple[int | None, int | None]:
         """
-        GET a teddyCloud URL, signing in first when teddyCloud asks for a login.
+        Read the header of the tonie's TAF and return (num_bytes, last_track_page).
+
+        :param tag: The tag whose content is read.
+        """
+        try:
+            timeout = aiohttp.ClientTimeout(total=20)
+            async with self._request(self._content_url(tag), timeout=timeout) as resp:
+                header = await resp.content.readexactly(TAF_HEADER_SIZE)
+        except (aiohttp.ClientError, TimeoutError, EOFError) as err:
+            self.logger.debug("Reading the TAF header of %s failed: %s", tag.get("uid"), err)
+            return None, None
+        return _parse_taf_header(header)
+
+    @asynccontextmanager
+    async def _request(
+        self, url: str, method: str = "GET", check_status: bool = True, **kwargs: Any
+    ) -> AsyncIterator[aiohttp.ClientResponse]:
+        """
+        Send a request to a teddyCloud URL, signing in first when teddyCloud asks for a login.
 
         :param url: The absolute URL to fetch.
+        :param method: The HTTP method, GET or POST.
+        :param check_status: Raise for an error status other than 401; False hands it to the caller.
         :param kwargs: Extra arguments for the aiohttp request, such as a timeout.
         """
+        send = getattr(self._session, method.lower())
         for attempt in range(2):
             token = self._token
             headers = {"Authorization": f"Bearer {token}"} if token else None
-            async with self._session.get(url, headers=headers, **kwargs) as resp:
+            async with send(url, headers=headers, **kwargs) as resp:
                 if resp.status != HTTPStatus.UNAUTHORIZED:
-                    resp.raise_for_status()
+                    if check_status:
+                        resp.raise_for_status()
                     yield resp
                     return
             if attempt or not self._username:
@@ -395,7 +513,13 @@ class TeddyCloudProvider(MusicProvider):
             ):
                 raise self._login_error("invalid_credentials", "teddyCloud login failed recently")
             url = f"{self.base_url}{AUTH_LOGIN_PATH}"
-            credentials = {"username": self._username, "password": self._password}
+            # teddyCloud with CFW support returns the token only when asked for it, and
+            # otherwise only sets a cookie for the browser
+            credentials = {
+                "username": self._username,
+                "password": self._password,
+                "wantToken": True,
+            }
             async with self._session.post(url, json=credentials) as resp:
                 if resp.status == HTTPStatus.TOO_MANY_REQUESTS:
                     self._login_failed_at = time.monotonic()

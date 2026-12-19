@@ -1,0 +1,16 @@
+{
+  "type": "player",
+  "domain": "teddycloud_cfw",
+  "stage": "beta",
+  "name": "teddyCloud CFW",
+  "description": "Control Tonieboxes with the custom firmware through teddyCloud and play teddyCloud tonies, podcasts and your own files on them.",
+  "codeowners": ["@meiser79"],
+  "credits": [
+    "[Toniebox custom firmware](https://github.com/Oaradla/Hackiebox1_CFW)",
+    "[teddyCloud with CFW support](https://github.com/Oaradla/teddycloud_cfw)"
+  ],
+  "requirements": [],
+  "documentation": "https://music-assistant.io/player-support/teddycloud-cfw/",
+  "depends_on": "teddycloud",
+  "multi_instance": true
+}

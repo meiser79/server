@@ -1,0 +1,31 @@
+{
+  "config_entries": {
+    "label": {
+      "label": "Steuere die Tonieboxen mit Custom Firmware, die mit deinem teddyCloud verbunden sind. teddyCloud braucht dafür die CFW-Unterstützung (teddycloud_cfw), mit eingeschalteter CFW-Unterstützung und Fernsteuerung."
+    },
+    "teddycloud_instance": {
+      "label": "teddyCloud-Server",
+      "description": "Der teddyCloud-Musik-Provider, über dessen Server und Login die Boxen erreicht werden."
+    }
+  },
+  "manifest": {
+    "description": "Steuere Tonieboxen mit Custom Firmware über teddyCloud und spiele teddyCloud-Tonies, Podcasts und deine eigenen Dateien darauf ab."
+  },
+  "setup_flow": {
+    "user": {
+      "title": "teddyCloud CFW einrichten",
+      "description": "Wähle den teddyCloud-Server, mit dem deine Tonieboxen verbunden sind."
+    },
+    "abort": {
+      "no_teddycloud": "Richte zuerst den teddyCloud-Musik-Provider ein: Die Tonieboxen werden über seinen Server und Login erreicht."
+    }
+  },
+  "errors": {
+    "teddycloud_unavailable": "Der teddyCloud-Musik-Provider, über den diese Tonieboxen erreicht werden, ist nicht verfügbar.",
+    "command_failed": "{0}: {1}",
+    "not_streamable": "{0} spielt nur teddyCloud-Tonies, Podcast-Feeds und deine eigenen Dateien ab, nicht {1}.",
+    "stream_forbidden": "{0}: Nur ein teddyCloud-Admin darf zu einer Box streamen. Verwende im teddyCloud-Musik-Provider den Login eines Admins.",
+    "box_busy": "{0} hat nicht aufgehört zu spielen und kann deshalb nichts anderes starten.",
+    "play_refused": "{0} hat nicht angefangen zu spielen. Nimm eine Figur von der Box oder versuche es gleich noch einmal."
+  }
+}
